@@ -1,0 +1,44 @@
+name: Build and Upload Docker Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      images:
+        description: '镜像列表，一行一个，格式如 alpine:latest'
+        required: true
+        default: |
+          alpine:latest
+          ubuntu:22.04
+          jenkins/jenkins:lts-jdk17
+          jenkins/inbound-agent:latest
+          bitnami/kubectl:latest
+          gcr.io/kaniko-project/executor:debug
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Pull and save images
+        run: |
+          mkdir -p output
+          echo "${{ github.event.inputs.images }}" > images.txt
+          while IFS= read -r image; do
+            [[ -z "$image" ]] && continue
+            echo "Processing $image ..."
+            docker pull "$image"
+            safe_name=$(echo "$image" | tr '/:' '_')
+            docker save "$image" -o "output/${safe_name}.tar"
+          done < images.txt
+          cd output && tar czf ../all-images.tar.gz *.tar
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-images
+          path: all-images.tar.gz
